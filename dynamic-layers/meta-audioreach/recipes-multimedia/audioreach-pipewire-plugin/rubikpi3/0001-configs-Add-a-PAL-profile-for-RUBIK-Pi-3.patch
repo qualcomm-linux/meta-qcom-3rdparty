@@ -1,0 +1,74 @@
+From 7d0a61bba3f3089c0d783a3730c4bdcc57dd37fb Mon Sep 17 00:00:00 2001
+From: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+Date: Tue, 15 Dec 2026 15:15:19 +0800
+Subject: [PATCH] configs: Add a PAL profile for RUBIK Pi 3
+
+RUBIK Pi 3 routes audio through an LT9611 HDMI bridge and an ES8316
+headset codec. It has no built-in speaker or speaker microphone.
+
+Install a separate profile for HDMI playback, headset playback and
+mono capture. Keep it outside the PipeWire configuration search path
+so other boards can continue to use the default modules.
+
+Upstream-Status: Submitted [https://github.com/AudioReach/audioreach-pipewire-plugin/pull/72]
+Signed-off-by: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+---
+ Makefile.am                         |  3 +++
+ configs/rubikpi3/pw-pal-plugin.conf | 37 +++++++++++++++++++++++++++++
+ 2 files changed, 40 insertions(+)
+ create mode 100644 configs/rubikpi3/pw-pal-plugin.conf
+
+diff --git a/Makefile.am b/Makefile.am
+index d194a13..36dd5e7 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -25,3 +25,6 @@ install-data-hook:
+ 	$(INSTALL_DATA) $(srcdir)/configs/60-disable-alsa.conf $(DESTDIR)/usr/share/wireplumber/wireplumber.conf.d/
+ 	$(INSTALL_DATA) $(srcdir)/configs/90-device-detection.conf  $(DESTDIR)/usr/share/wireplumber/wireplumber.conf.d/
+ 	$(INSTALL_DATA) $(srcdir)/configs/90-device-detection.lua  $(DESTDIR)/usr/share/wireplumber/scripts/
++
++rubikpi3dir = $(datadir)/audioreach-pipewire-plugin/rubikpi3
++dist_rubikpi3_DATA = configs/rubikpi3/pw-pal-plugin.conf
+diff --git a/configs/rubikpi3/pw-pal-plugin.conf b/configs/rubikpi3/pw-pal-plugin.conf
+new file mode 100644
+index 0000000..ba25ab4
+--- /dev/null
++++ b/configs/rubikpi3/pw-pal-plugin.conf
+@@ -0,0 +1,37 @@
++context.modules = [
++{   name = libpipewire-module-pal
++    args = {
++        node.name = "pal_sink_hdmi_out_db"
++        node.description = "HDMI"
++        stream.props = {
++            audio.position = [ FL FR ]
++            priority.session = 1100
++        }
++        media.class = "Audio/Sink"
++        media.role = "music"
++        jack-name = "DP1 Jack"
++    }
++},
++{   name = libpipewire-module-pal
++    args = {
++        node.name = "pal_sink_headset_db"
++        node.description = "Headphones"
++        stream.props = {
++            audio.position = [ FL FR ]
++            priority.session = 1000
++        }
++        media.class = "Audio/Sink"
++        media.role = "music"
++    }
++},
++{   name = libpipewire-module-pal
++    args = {
++        node.name = "pal_source_headset_mic"
++        node.description = "Headset Microphone"
++        stream.props = {
++            audio.position = [ MONO ]
++        }
++        media.class = "Audio/Source"
++    }
++},
++]
