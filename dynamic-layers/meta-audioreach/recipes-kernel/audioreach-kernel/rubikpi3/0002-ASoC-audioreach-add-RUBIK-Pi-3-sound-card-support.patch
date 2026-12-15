@@ -1,0 +1,68 @@
+From f3dae55130167ccf0bba80443636ce8ea3809039 Mon Sep 17 00:00:00 2001
+From: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+Date: Fri, 18 Dec 2026 12:01:25 +0800
+Subject: [PATCH] ASoC: audioreach: add RUBIK Pi 3 sound card support
+
+RUBIK Pi 3 connects an ES8316 headset codec to primary MI2S. Use its
+19.2 MHz clock and two I2S slots for playback and capture. Set the
+codec format before the first jack read to detect a headset already
+plugged in at boot.
+
+The LT9611 HDMI bridge uses quaternary MI2S, which the DSP exposes as
+the RXTX primary backend. Select that backend name and report HDMI
+hotplug events through DP1 Jack.
+
+Upstream-Status: Submitted [https://github.com/AudioReach/audioreach-kernel/pull/111]
+Signed-off-by: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+---
+ audioreach-driver/audioreach_common.c | 30 +++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/audioreach-driver/audioreach_common.c b/audioreach-driver/audioreach_common.c
+index 6a078a4..06c4fb7 100644
+--- a/audioreach-driver/audioreach_common.c
++++ b/audioreach-driver/audioreach_common.c
+@@ -1606,6 +1606,35 @@ static struct snd_soc_common qcs6490_priv_data = {
+ 	.wcd_jack = true,
+ };
+ 
++static const struct audioreach_dai_config rubikpi3_dai_configs[] = {
++	{
++		.id = PRIMARY_MI2S_RX,
++		.codec_sysclk = 19200000,
++		.slots = 2,
++		.jack_type = SND_JACK_HEADSET,
++	}, {
++		.id = PRIMARY_MI2S_TX,
++		.codec_sysclk = 19200000,
++		/* The ES8316 uses both I2S slots even for mono capture. */
++		.slots = 2,
++	}, {
++		.id = QUATERNARY_MI2S_RX,
++		.backend_id = LPI_MI2S_RX_0,
++		.jack_type = SND_JACK_AVOUT,
++		.dp_jack_id = 1,
++	},
++};
++
++static const struct snd_soc_common rubikpi3_priv_data = {
++	.driver_name = "qcs6490",
++	.dai_configs = rubikpi3_dai_configs,
++	.num_dai_configs = ARRAY_SIZE(rubikpi3_dai_configs),
++	.dapm_widgets = headset_dapm_widgets,
++	.num_dapm_widgets = ARRAY_SIZE(headset_dapm_widgets),
++	.codec_dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF |
++			 SND_SOC_DAIFMT_CBC_CFC,
++};
++
+ static struct snd_soc_common qcs8275_priv_data = {
+ 	.driver_name = "qcs8300",
+ 	.dapm_widgets = max98090_dapm_widgets,
+@@ -1719,6 +1748,7 @@ static const struct of_device_id snd_qcs6490_dt_match[] = {
+ 	{.compatible = "qcom,qcm6490-idp-sndcard", .data = &qcm6490_priv_data},
+ 	{.compatible = "qcom,qcs615-sndcard", .data = &qcs615_priv_data},
+ 	{.compatible = "qcom,qcs6490-rb3gen2-sndcard", .data = &qcs6490_priv_data},
++	{.compatible = "thundercomm,qcs6490-rubikpi3-sndcard", .data = &rubikpi3_priv_data},
+ 	{.compatible = "qcom,qcs8275-sndcard", .data = &qcs8275_priv_data},
+ 	{.compatible = "qcom,qcs9075-sndcard", .data = &qcs9100_priv_data},
+ 	{.compatible = "qcom,qcs9100-sndcard", .data = &qcs9100_priv_data},
