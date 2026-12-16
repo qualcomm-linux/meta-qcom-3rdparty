@@ -170,7 +170,7 @@ jobs:
     with:
       name: ${{ matrix.machine }}/${{ matrix.distro.name }}
       # One world build per machine is enough for compile coverage. This
-      # layer's ci/world.yml enables both layer-qcom and layer-qcom-3rdparty,
+      # layer's ci/world.yml enables both layer-meta-qcom and layer-meta-qcom-3rdparty,
       # so a world build is expensive and the qcom-distro combination only
       # repeats recipes the nodistro world build already covered.
       world: ${{ matrix.distro.name == 'nodistro' }}

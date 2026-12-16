@@ -344,10 +344,10 @@ them up.
 
 Vendor firmware under a license the distro lists as incompatible needs an
 exception for the images that ship it, confined to the machine and kept under
-`dynamic-layers/qcom-distro/` so it only applies with `meta-qcom-distro`:
+`dynamic-recipes/meta-qcom-distro/` so it only applies with `meta-qcom-distro`:
 
 ```bitbake
-# dynamic-layers/qcom-distro/recipes-products/images/qcom-multimedia-image.bbappend
+# dynamic-recipes/meta-qcom-distro/recipes-products/images/qcom-multimedia-image.bbappend
 INCOMPATIBLE_LICENSE_EXCEPTIONS:append:rubikpi3 = " firmware-qcom-boot-rubikpi3:LICENSE.qcom-2"
 ```
 
