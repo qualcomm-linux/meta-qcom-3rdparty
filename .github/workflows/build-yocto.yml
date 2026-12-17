@@ -155,6 +155,10 @@ jobs:
     if: |
       github.repository_owner == 'qualcomm-linux' &&
       (inputs.skip_if_github_cached != true || needs.github-cache-check.outputs.cache_hit != 'true')
+    permissions:
+      contents: read
+      packages: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
