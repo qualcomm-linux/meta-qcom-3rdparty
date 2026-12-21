@@ -1,0 +1,280 @@
+From 09e3deb0ccc5f80dca5d443292a8b60c6f1385bf Mon Sep 17 00:00:00 2001
+From: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+Date: Tue, 15 Dec 2026 15:15:33 +0800
+Subject: [PATCH] pal: Allow sound cards to override use case mappings
+
+Some cards use different DSP graph keys for the same PAL device.
+Using one mapping for all cards forces the entire root filesystem
+to follow a single board's calibration.
+
+Read the common usecaseKvManager.xml first, then look for an optional
+usecaseKvManager_<card>.xml next to the card's mixer configuration.
+Replace the selectors for each listed ID within its section. Preserve
+the remaining IDs, including those sharing a default entry.
+
+Ignore an absent card file and report other open or parse errors.
+
+Upstream-Status: Submitted [https://github.com/AudioReach/audioreach-pal/pull/158]
+Signed-off-by: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+---
+ resource_manager/inc/ResourceManager.h   |   2 +
+ resource_manager/src/ResourceManager.cpp |   3 +
+ session/SessionAR/inc/PayloadBuilder.h   |   2 +
+ session/SessionAR/src/PayloadBuilder.cpp | 149 ++++++++++++++---------
+ 4 files changed, 96 insertions(+), 60 deletions(-)
+
+diff --git a/resource_manager/inc/ResourceManager.h b/resource_manager/inc/ResourceManager.h
+index 0950bc4..338f111 100644
+--- a/resource_manager/inc/ResourceManager.h
++++ b/resource_manager/inc/ResourceManager.h
+@@ -650,6 +650,7 @@ protected:
+     static struct audio_route* audio_route;
+     static struct audio_mixer* audio_virt_mixer;
+     static struct audio_mixer* audio_hw_mixer;
++    static std::string usecaseXmlFile;
+     static std::vector <int> streamTag;
+     static std::vector <int> streamPpTag;
+     static std::vector <int> mixerTag;
+@@ -774,6 +775,7 @@ public:
+     static int init();
+     static void deinit();
+     static std::shared_ptr<ResourceManager> getInstance();
++    static const std::string& getUsecaseXmlFile() { return usecaseXmlFile; }
+     static int XmlParser(std::string xmlFile);
+     static void updatePcmId(int32_t deviceId, int32_t pcmId);
+     static void updateLinkName(int32_t deviceId, std::string linkName);
+diff --git a/resource_manager/src/ResourceManager.cpp b/resource_manager/src/ResourceManager.cpp
+index cf432be..17396ca 100644
+--- a/resource_manager/src/ResourceManager.cpp
++++ b/resource_manager/src/ResourceManager.cpp
+@@ -432,6 +432,7 @@ bool ResourceManager::isBitWidthSupported(uint32_t bitWidth)
+ }
+ 
+ std::shared_ptr<ResourceManager> ResourceManager::rm = nullptr;
++std::string ResourceManager::usecaseXmlFile;
+ std::vector <int> ResourceManager::streamTag = {0};
+ std::vector <int> ResourceManager::streamPpTag = {0};
+ std::vector <int> ResourceManager::mixerTag = {0};
+@@ -1572,6 +1573,8 @@ int ResourceManager::init_audio()
+     getFileNameExtn(snd_card_name, file_name_extn, file_name_extn_wo_variant);
+ 
+     getVendorConfigPath(vendor_config_path, sizeof(vendor_config_path));
++    usecaseXmlFile = std::string(vendor_config_path) + "/usecaseKvManager_" +
++                     file_name_extn + XML_FILE_EXT;
+ 
+     /* Get path for platorm_info_xml_path_name in vendor */
+     snprintf(mixer_xml_file, sizeof(mixer_xml_file),
+diff --git a/session/SessionAR/inc/PayloadBuilder.h b/session/SessionAR/inc/PayloadBuilder.h
+index 688fd9a..e7fa4f0 100644
+--- a/session/SessionAR/inc/PayloadBuilder.h
++++ b/session/SessionAR/inc/PayloadBuilder.h
+@@ -184,6 +184,7 @@ struct user_xml_data{
+     bool is_parsing_streampps;
+     bool is_parsing_devices;
+     bool is_parsing_devicepps;
++    bool is_card_config;
+ };
+ class SessionGsl;
+ 
+@@ -194,6 +195,7 @@ protected:
+    static std::vector<allKVs> all_streampps;
+    static std::vector<allKVs> all_devices;
+    static std::vector<allKVs> all_devicepps;
++   static int parseUsecaseXml(const char *path, bool isCardConfig);
+    static bool isInitialized;
+    void *customPayload;
+    size_t customPayloadSize;
+diff --git a/session/SessionAR/src/PayloadBuilder.cpp b/session/SessionAR/src/PayloadBuilder.cpp
+index 08adb24..500a6c2 100644
+--- a/session/SessionAR/src/PayloadBuilder.cpp
++++ b/session/SessionAR/src/PayloadBuilder.cpp
+@@ -1223,6 +1223,25 @@ void PayloadBuilder:: processKVSelectorData(struct user_xml_data *data,
+     }
+ }
+ 
++static void addKVMapping(std::vector<allKVs> &mappings, const allKVs &entry,
++                         bool isCardConfig)
++{
++    if (isCardConfig) {
++        // Replace the entire selector list for each overridden ID. Other
++        // IDs in a shared default entry must keep their original mapping.
++        for (auto &mapping : mappings) {
++            auto &ids = mapping.id_type;
++            for (int id : entry.id_type)
++                ids.erase(std::remove(ids.begin(), ids.end(), id), ids.end());
++        }
++        mappings.erase(
++            std::remove_if(mappings.begin(), mappings.end(),
++                           [](const allKVs &kv) { return kv.id_type.empty(); }),
++            mappings.end());
++    }
++    mappings.push_back(entry);
++}
++
+ void PayloadBuilder:: processKVTypeData(struct user_xml_data *data,const XML_Char **attr)
+ {
+     struct allKVs sdTypeKV = {};
+@@ -1239,10 +1258,10 @@ void PayloadBuilder:: processKVTypeData(struct user_xml_data *data,const XML_Cha
+                 PAL_DBG(LOG_TAG, "type name:%s", typeNames[i].c_str());
+             }
+             if (data->tag == TAG_STREAM_SEL) {
+-                all_streams.push_back(sdTypeKV);
++                addKVMapping(all_streams, sdTypeKV, data->is_card_config);
+                 PAL_DBG(LOG_TAG, "stream types all_size: %zu", all_streams.size());
+             } else if (data->tag == TAG_STREAMPP_SEL) {
+-                all_streampps.push_back(sdTypeKV);
++                addKVMapping(all_streampps, sdTypeKV, data->is_card_config);
+                 PAL_DBG(LOG_TAG, "streampp types all_size: %zu", all_streampps.size());
+             }
+         }
+@@ -1257,10 +1276,10 @@ void PayloadBuilder:: processKVTypeData(struct user_xml_data *data,const XML_Cha
+                 PAL_DBG(LOG_TAG, "device ID name:%s", typeNames[i].c_str());
+             }
+             if (data->tag == TAG_DEVICE_SEL) {
+-                all_devices.push_back(sdTypeKV);
++                addKVMapping(all_devices, sdTypeKV, data->is_card_config);
+                 PAL_DBG(LOG_TAG, " device types all_size: %zu", all_devices.size());
+             } else if (data->tag == TAG_DEVICEPP_SEL ) {
+-                all_devicepps.push_back(sdTypeKV);
++                addKVMapping(all_devicepps, sdTypeKV, data->is_card_config);
+                 PAL_DBG(LOG_TAG, "devicepp types all_size: %zu", all_devicepps.size() );
+             }
+         }
+@@ -1394,71 +1413,81 @@ void PayloadBuilder::handleData(void *userdata, const char *s, int len)
+    }
+ }
+ 
+-int PayloadBuilder::init()
++int PayloadBuilder::parseUsecaseXml(const char *path, bool isCardConfig)
+ {
+-    XML_Parser parser;
+-    FILE *file = NULL;
++    struct user_xml_data tag_data = {};
++    FILE *file = fopen(path, "r");
++    if (!file) {
++        int error = errno;
++        if (isCardConfig && error == ENOENT)
++            return 0;
++
++        PAL_ERR(LOG_TAG, "Failed to open %s: %s", path, strerror(error));
++        return -error;
++    }
++
++    PAL_INFO(LOG_TAG, "XML parsing started %s", path);
++    XML_Parser parser = XML_ParserCreate(NULL);
++    if (!parser) {
++        fclose(file);
++        return -ENOMEM;
++    }
++
++    tag_data.is_card_config = isCardConfig;
++    XML_SetUserData(parser, &tag_data);
++    XML_SetElementHandler(parser, startTag, endTag);
++    XML_SetCharacterDataHandler(parser, handleData);
++
+     int ret = 0;
+-    int bytes_read;
+-    void *buf = NULL;
+-    struct user_xml_data tag_data;
++    while (true) {
++        void *buf = XML_GetBuffer(parser, 1024);
++        if (!buf) {
++            ret = -ENOMEM;
++            break;
++        }
+ 
+-    std::lock_guard<std::mutex> lck(mInitMutex);
+-    if (!isInitialized) {
+-        memset(&tag_data, 0, sizeof(tag_data));
+-        all_streams.clear();
+-        all_streampps.clear();
+-        all_devices.clear();
+-        all_devicepps.clear();
+-
+-        PAL_INFO(LOG_TAG, "XML parsing started %s", USECASE_XML_FILE);
+-        file = fopen(USECASE_XML_FILE, "r");
+-        if (!file) {
+-            PAL_ERR(LOG_TAG, "Failed to open xml");
+-            ret = -EINVAL;
+-            goto done;
++        size_t bytes_read = fread(buf, 1, 1024, file);
++        if (ferror(file)) {
++            PAL_ERR(LOG_TAG, "Failed to read %s", path);
++            ret = -EIO;
++            break;
+         }
+ 
+-        parser = XML_ParserCreate(NULL);
+-        if (!parser) {
+-            PAL_ERR(LOG_TAG, "Failed to create XML");
+-            goto closeFile;
++        if (XML_ParseBuffer(parser, bytes_read, bytes_read == 0) == XML_STATUS_ERROR) {
++            PAL_ERR(LOG_TAG, "Failed to parse %s: %s", path,
++                    XML_ErrorString(XML_GetErrorCode(parser)));
++            ret = -EINVAL;
++            break;
+         }
+-        XML_SetUserData(parser,&tag_data);
+-        XML_SetElementHandler(parser, startTag, endTag);
+-        XML_SetCharacterDataHandler(parser, handleData);
+-
+-        while (1) {
+-            buf = XML_GetBuffer(parser, 1024);
+-            if (buf == NULL) {
+-                PAL_ERR(LOG_TAG, "XML_Getbuffer failed");
+-                ret = -EINVAL;
+-                goto freeParser;
+-            }
++        if (bytes_read == 0)
++            break;
++    }
+ 
+-            bytes_read = fread(buf, 1, 1024, file);
+-            if (bytes_read < 0) {
+-                PAL_ERR(LOG_TAG, "fread failed");
+-                ret = -EINVAL;
+-                goto freeParser;
+-            }
++    XML_ParserFree(parser);
++    fclose(file);
++    return ret;
++}
+ 
+-            if (XML_ParseBuffer(parser, bytes_read, bytes_read == 0) == XML_STATUS_ERROR) {
+-                PAL_ERR(LOG_TAG, "XML ParseBuffer failed ");
+-                ret = -EINVAL;
+-                goto freeParser;
+-            }
+-            if (bytes_read == 0)
+-                break;
+-        }
++int PayloadBuilder::init()
++{
++    std::lock_guard<std::mutex> lck(mInitMutex);
++    if (isInitialized)
++        return 0;
+ 
+-        isInitialized = true;
+-        freeParser:
+-            XML_ParserFree(parser);
+-        closeFile:
+-            fclose(file);
+-    }
+-done:
++    all_streams.clear();
++    all_streampps.clear();
++    all_devices.clear();
++    all_devicepps.clear();
++
++    int ret = parseUsecaseXml(USECASE_XML_FILE, false);
++    if (ret)
++        return ret;
++
++    const auto &cardFile = ResourceManager::getUsecaseXmlFile();
++    if (!cardFile.empty())
++        ret = parseUsecaseXml(cardFile.c_str(), true);
++
++    isInitialized = (ret == 0);
+     return ret;
+ }
+ 

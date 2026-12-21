@@ -1,0 +1,217 @@
+From cc2f7a920ba8ba831db86152ad05921f85acb067 Mon Sep 17 00:00:00 2001
+From: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+Date: Tue, 15 Dec 2026 15:18:51 +0800
+Subject: [PATCH] configs: qcs6490: Add RUBIK Pi 3 audio routing
+
+Route the ES8316 headset over primary MI2S and the LT9611 HDMI
+output over quaternary MI2S. Use 48 kHz stereo S16_LE for HDMI
+to match the playback format supported by the quaternary DAI.
+
+Select DEVICERX 0xA2000006 for HDMI and omit Fluence for headset
+capture in the deep buffer and compressed streams. Keep the
+voice mappings and inherit the other graphs from the common file.
+
+Upstream-Status: Submitted [https://github.com/AudioReach/audioreach-pal/pull/158]
+Signed-off-by: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+---
+ Makefile.am                                   |  5 ++
+ ...xer_paths_QCS6490_Thundercomm_RubikPi3.xml | 20 +++++
+ ...cemanager_QCS6490_Thundercomm_RubikPi3.xml | 53 ++++++++++++
+ ...KvManager_QCS6490_Thundercomm_RubikPi3.xml | 85 +++++++++++++++++++
+ 4 files changed, 163 insertions(+)
+ create mode 100644 configs/qcom/IoT/qcs6490/mixer_paths_QCS6490_Thundercomm_RubikPi3.xml
+ create mode 100644 configs/qcom/IoT/qcs6490/resourcemanager_QCS6490_Thundercomm_RubikPi3.xml
+ create mode 100644 configs/qcom/IoT/qcs6490/usecaseKvManager_QCS6490_Thundercomm_RubikPi3.xml
+
+diff --git a/Makefile.am b/Makefile.am
+index fc268d2..8b5a82a 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -174,6 +174,11 @@ libpal_la_list      = ./configs/qcom/IoT/qcm6490/usecaseKvManager.xml \
+ # install essential xml files under /etc
+ root_etcdir      = "/etc"
+ root_etc_SCRIPTS = $(libpal_la_list)
++
++dist_root_etc_DATA = ./configs/qcom/IoT/qcs6490/mixer_paths_QCS6490_Thundercomm_RubikPi3.xml \
++                     ./configs/qcom/IoT/qcs6490/resourcemanager_QCS6490_Thundercomm_RubikPi3.xml \
++                     ./configs/qcom/IoT/qcs6490/usecaseKvManager_QCS6490_Thundercomm_RubikPi3.xml
++
+ install-data-hook:
+ 	chmod  go+r $(DESTDIR)$(root_etcdir)/mixer_paths_MONACO_EVK.xml
+ 	chmod  go+r $(DESTDIR)$(root_etcdir)/resourcemanager_MONACO_EVK.xml
+diff --git a/configs/qcom/IoT/qcs6490/mixer_paths_QCS6490_Thundercomm_RubikPi3.xml b/configs/qcom/IoT/qcs6490/mixer_paths_QCS6490_Thundercomm_RubikPi3.xml
+new file mode 100644
+index 0000000..8764ec5
+--- /dev/null
++++ b/configs/qcom/IoT/qcs6490/mixer_paths_QCS6490_Thundercomm_RubikPi3.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!-- SPDX-License-Identifier: BSD-3-Clause-Clear -->
++<mixer>
++    <path name="headphones">
++        <ctl name="Headphone Playback Volume" value="2 2" />
++        <ctl name="Headphone Mixer Volume" value="11 11" />
++        <ctl name="DAC Playback Volume" value="192 192" />
++        <ctl name="Left Headphone Mixer Left DAC Switch" value="1" />
++        <ctl name="Right Headphone Mixer Right DAC Switch" value="1" />
++    </path>
++    <path name="headset-mic">
++        <ctl name="Differential Mux" value="lin2-rin2" />
++        <ctl name="Digital Mic Mux" value="dmic disable" />
++        <ctl name="ADC Capture Volume" value="192" />
++        <ctl name="ADC PGA Gain Volume" value="7" />
++        <ctl name="ALC Capture Switch" value="0" />
++    </path>
++    <path name="hdmi-out" />
++    <path name="PM_QOS_Vote" />
++</mixer>
+diff --git a/configs/qcom/IoT/qcs6490/resourcemanager_QCS6490_Thundercomm_RubikPi3.xml b/configs/qcom/IoT/qcs6490/resourcemanager_QCS6490_Thundercomm_RubikPi3.xml
+new file mode 100644
+index 0000000..766adf6
+--- /dev/null
++++ b/configs/qcom/IoT/qcs6490/resourcemanager_QCS6490_Thundercomm_RubikPi3.xml
+@@ -0,0 +1,53 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!-- SPDX-License-Identifier: BSD-3-Clause-Clear -->
++<resource_manager_info>
++    <version>2.0</version>
++    <config_params>
++        <param key="context_manager_enable" value="false" />
++    </config_params>
++    <config_max_sessions>
++        <stream name="PAL_STREAM_LOW_LATENCY" max_size="8" />
++        <stream name="PAL_STREAM_DEEP_BUFFER" max_size="3" />
++    </config_max_sessions>
++    <device_profile>
++        <in-device>
++            <id>PAL_DEVICE_IN_WIRED_HEADSET</id>
++            <back_end_name>MI2S-LPAIF-TX-PRIMARY</back_end_name>
++            <max_channels>2</max_channels>
++            <channels>2</channels>
++            <samplerate>48000</samplerate>
++            <bit_width>16</bit_width>
++            <snd_device_name>headset-mic</snd_device_name>
++            <ec_enable>0</ec_enable>
++        </in-device>
++        <out-device>
++            <id>PAL_DEVICE_OUT_WIRED_HEADPHONE</id>
++            <back_end_name>MI2S-LPAIF-RX-PRIMARY</back_end_name>
++            <max_channels>2</max_channels>
++            <channels>2</channels>
++            <samplerate>48000</samplerate>
++            <bit_width>16</bit_width>
++            <snd_device_name>headphones</snd_device_name>
++        </out-device>
++        <out-device>
++            <id>PAL_DEVICE_OUT_WIRED_HEADSET</id>
++            <back_end_name>MI2S-LPAIF-RX-PRIMARY</back_end_name>
++            <max_channels>2</max_channels>
++            <channels>2</channels>
++            <samplerate>48000</samplerate>
++            <bit_width>16</bit_width>
++            <snd_device_name>headphones</snd_device_name>
++        </out-device>
++        <out-device>
++            <id>PAL_DEVICE_OUT_HDMI</id>
++            <back_end_name>MI2S-LPAIF_RXTX-RX-PRIMARY</back_end_name>
++            <max_channels>2</max_channels>
++            <channels>2</channels>
++            <pcm_id>2</pcm_id>
++            <samplerate>48000</samplerate>
++            <bit_width>16</bit_width>
++            <supported_bit_format>PAL_AUDIO_FMT_PCM_S16_LE</supported_bit_format>
++            <snd_device_name>hdmi-out</snd_device_name>
++        </out-device>
++    </device_profile>
++</resource_manager_info>
+diff --git a/configs/qcom/IoT/qcs6490/usecaseKvManager_QCS6490_Thundercomm_RubikPi3.xml b/configs/qcom/IoT/qcs6490/usecaseKvManager_QCS6490_Thundercomm_RubikPi3.xml
+new file mode 100644
+index 0000000..7a25435
+--- /dev/null
++++ b/configs/qcom/IoT/qcs6490/usecaseKvManager_QCS6490_Thundercomm_RubikPi3.xml
+@@ -0,0 +1,85 @@
++<?xml version="1.0" encoding="iso-8859-1"?>
++<!-- Copyright (c) 2021, The Linux Foundation. All rights reserved.
++
++* Redistribution and use in source and binary forms, with or without
++* modification, are permitted provided that the following conditions are
++* met:
++*     * Redistributions of source code must retain the above copyright
++*       notice, this list of conditions and the following disclaimer.
++*     * Redistributions in binary form must reproduce the above
++*       copyright notice, this list of conditions and the following
++*       disclaimer in the documentation and/or other materials provided
++*       with the distribution.
++*     * Neither the name of The Linux Foundation nor the names of its
++*       contributors may be used to endorse or promote products derived
++*       from this software without specific prior written permission.
++
++* THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED
++* WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
++* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT
++* ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS
++* BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++* CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++* SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
++* BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
++* WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
++* OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
++* IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++
++
++* Changes from Qualcomm Technologies, Inc. are provided under the following license:
++* Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
++* SPDX-License-Identifier: BSD-3-Clause-Clear
++*  -->
++
++<graph_key_value_pair_info>
++    <devices>
++        <device id="PAL_DEVICE_OUT_HDMI">
++            <keys_and_values>
++                <!-- DEVICERX - HDMI_RX -->
++                <graph_kv key="0xA2000000" value="0xA2000006"/>
++            </keys_and_values>
++        </device>
++    </devices>
++    <devicepps>
++        <devicepp id="PAL_DEVICE_OUT_HDMI">
++            <keys_and_values StreamType="PAL_STREAM_DEEP_BUFFER,PAL_STREAM_PCM_OFFLOAD,PAL_STREAM_COMPRESSED,PAL_STREAM_LOW_LATENCY,PAL_STREAM_GENERIC">
++                <!-- DEVICERX - HDMI_RX -->
++                <graph_kv key="0xA2000000" value="0xA2000006"/>
++                <!-- DEVICEPP_RX - DEVICEPP_RX_AUDIO_MBDRC -->
++                <graph_kv key="0xAC000000" value="0xAC000002"/>
++            </keys_and_values>
++            <keys_and_values StreamType="PAL_STREAM_RAW">
++                <!-- DEVICERX - HDMI_RX -->
++                <graph_kv key="0xA2000000" value="0xA2000006"/>
++                <!-- DEVICEPP_RX - DEVICEPP_RX_DEFAULT -->
++                <graph_kv key="0xAC000000" value="0xAC000001"/>
++            </keys_and_values>
++        </devicepp>
++        <!-- The headset microphone uses the unprocessed capture graph. -->
++        <devicepp id="PAL_DEVICE_IN_WIRED_HEADSET">
++            <keys_and_values StreamType="PAL_STREAM_DEEP_BUFFER,PAL_STREAM_COMPRESSED">
++                <!-- DEVICETX - HEADPHONE_MIC -->
++                <graph_kv key="0xA3000000" value="0xA3000003"/>
++            </keys_and_values>
++            <keys_and_values StreamType="PAL_STREAM_VOICE_CALL">
++                <!-- DEVICETX - HEADPHONE_MIC -->
++                <graph_kv key="0xA3000000" value="0xA3000003"/>
++                <!-- DEVICEPP_TX - DEVICEPP_TX_VOICE_FLUENCE_SMECNS -->
++                <graph_kv key="0xAD000000" value="0xAD000008"/>
++            </keys_and_values>
++            <keys_and_values StreamType="PAL_STREAM_VOIP_TX">
++                <!-- DEVICETX - HEADPHONE_MIC -->
++                <graph_kv key="0xA3000000" value="0xA3000003"/>
++                <!-- DEVICEPP_TX - DEVICEPP_TX_VOIP_FLUENCE_SMECNS -->
++                <graph_kv key="0xAD000000" value="0xAD000007"/>
++            </keys_and_values>
++            <keys_and_values StreamType="PAL_STREAM_VOICE_RECOGNITION">
++                <!-- DEVICETX - HEADPHONE_MIC -->
++                <graph_kv key="0xA3000000" value="0xA3000003"/>
++                <!-- DEVICEPP_TX - DEVICEPP_TX_VOICE_RECOGNITION -->
++                <graph_kv key="0xAD000000" value="0xAD000017"/>
++            </keys_and_values>
++        </devicepp>
++    </devicepps>
++</graph_key_value_pair_info>

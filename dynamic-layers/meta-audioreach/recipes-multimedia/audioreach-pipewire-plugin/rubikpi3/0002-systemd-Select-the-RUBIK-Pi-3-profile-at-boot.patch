@@ -1,0 +1,103 @@
+From d3a308a1f4a60fd9784ab32b750c1e5a4f3378db Mon Sep 17 00:00:00 2001
+From: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+Date: Tue, 15 Dec 2026 15:23:35 +0800
+Subject: [PATCH] systemd: Select the RUBIK Pi 3 profile at boot
+
+RUBIK Pi 3 has no built-in speaker. The default offload and jack
+switching policies reference speaker nodes that are absent from
+its PAL profile.
+
+Add an optional systemd generator that checks the device tree for
+RUBIK Pi 3. Use read-only bind mounts to select the PipeWire profile
+and disable the speaker policies in PipeWire Pulse and WirePlumber.
+
+Upstream-Status: Submitted [https://github.com/AudioReach/audioreach-pipewire-plugin/pull/72]
+Signed-off-by: Hongyang Zhao <hongyang.zhao@thundersoft.com>
+---
+ Makefile.am                                  | 13 ++++++++++
+ configs/rubikpi3/disabled.conf               |  1 +
+ configs/rubikpi3/rubikpi3-audio-generator.in | 25 ++++++++++++++++++++
+ configure.ac                                 | 10 ++++++++
+ 4 files changed, 49 insertions(+)
+ create mode 100644 configs/rubikpi3/disabled.conf
+ create mode 100644 configs/rubikpi3/rubikpi3-audio-generator.in
+
+diff --git a/Makefile.am b/Makefile.am
+index 36dd5e7..b412a28 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -29,2 +29,15 @@ install-data-hook:
+ rubikpi3dir = $(datadir)/audioreach-pipewire-plugin/rubikpi3
+ dist_rubikpi3_DATA = configs/rubikpi3/pw-pal-plugin.conf
++
++if SYSTEMD_GENERATOR
++systemdsystemgenerator_SCRIPTS = rubikpi3-audio-generator
++dist_rubikpi3_DATA += configs/rubikpi3/disabled.conf
++CLEANFILES = $(systemdsystemgenerator_SCRIPTS)
++
++rubikpi3-audio-generator: $(srcdir)/configs/rubikpi3/rubikpi3-audio-generator.in Makefile
++	$(AM_V_GEN)sed 's|@rubikpi3dir@|$(rubikpi3dir)|g' $< > $@.tmp
++	chmod +x $@.tmp
++	mv $@.tmp $@
++endif
++
++EXTRA_DIST += configs/rubikpi3/rubikpi3-audio-generator.in
+diff --git a/configs/rubikpi3/disabled.conf b/configs/rubikpi3/disabled.conf
+new file mode 100644
+index 0000000..ab176de
+--- /dev/null
++++ b/configs/rubikpi3/disabled.conf
+@@ -0,0 +1 @@
++# This speaker-specific drop-in does not apply to RUBIK Pi 3.
+diff --git a/configs/rubikpi3/rubikpi3-audio-generator.in b/configs/rubikpi3/rubikpi3-audio-generator.in
+new file mode 100644
+index 0000000..1d004a3
+--- /dev/null
++++ b/configs/rubikpi3/rubikpi3-audio-generator.in
+@@ -0,0 +1,25 @@
++#!/bin/sh
++# SPDX-License-Identifier: BSD-3-Clause
++set -eu
++
++compatible=/proc/device-tree/compatible
++[ -r "$compatible" ] || exit 0
++tr '\000' '\n' < "$compatible" | grep -Fxq 'thundercomm,rubikpi3' || exit 0
++
++# Override only the system services on this board. Keep the vendor
++# configuration available to other boards booting the same rootfs.
++bind_config() {
++    dir="$1.service.d"
++    mkdir -p "$dir"
++    printf '[Service]\nBindReadOnlyPaths=%s:%s\n' "$2" "$3" > "$dir/50-rubikpi3.conf"
++}
++
++profile="@rubikpi3dir@"
++bind_config "$1/pipewire" "$profile/pw-pal-plugin.conf" \
++    "/usr/share/pipewire/pipewire.conf.d/pw-pal-plugin.conf"
++
++# The offload sink and jack policy require speaker nodes absent on RUBIK Pi 3.
++bind_config "$1/pipewire-pulse" "$profile/disabled.conf" \
++    "/usr/share/pipewire/pipewire-pulse.conf.d/pal-compress-offload-sink.conf"
++bind_config "$1/wireplumber" "$profile/disabled.conf" \
++    "/usr/share/wireplumber/wireplumber.conf.d/90-device-detection.conf"
+diff --git a/configure.ac b/configure.ac
+index e3dd61f..5250443 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -19,6 +19,16 @@ AC_PROG_LN_S
+ AC_PROG_MAKE_SET
+ PKG_PROG_PKG_CONFIG
+ 
++AC_ARG_WITH([systemdsystemgeneratordir],
++    [AS_HELP_STRING([--with-systemdsystemgeneratordir=DIR],
++        [install the optional audio profile generator for system services])],
++    [systemdsystemgeneratordir=$withval], [systemdsystemgeneratordir=no])
++AS_CASE([$systemdsystemgeneratordir],
++    [no|/*], [],
++    [AC_MSG_ERROR([--with-systemdsystemgeneratordir requires an absolute path])])
++AC_SUBST([systemdsystemgeneratordir])
++AM_CONDITIONAL([SYSTEMD_GENERATOR], [test "x$systemdsystemgeneratordir" != xno])
++
+ PKG_CHECK_MODULES([AGM], [agm])
+ AC_SUBST([AGM_CFLAGS])
+ AC_SUBST([AGM_LIBS])
